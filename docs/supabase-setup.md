@@ -1,7 +1,7 @@
 # Configuration Supabase — Multy
 
 ## État et limites
-Supabase Auth et PostgreSQL avec Row Level Security (RLS) sont le chemin retenu pour les nouveaux modules de données. Le projet est configuré dans `supabase-config.js` avec une URL et une clé publishable publique ; cela ne prouve pas que les migrations ont été appliquées ni que le projet est prêt pour des données réelles. Aucun secret serveur n'est stocké dans le dépôt. Les pages `facturation.html` et les registres Transactions/Dépenses de `app.html` utilisent Supabase après connexion, si les migrations correspondantes sont présentes. Les visiteurs déconnectés voient toujours une démo. Les indicateurs, prévisions, trésorerie, comptabilité et rapports ne sont pas encore reliés à Supabase.
+Supabase Auth et PostgreSQL avec Row Level Security (RLS) sont le chemin retenu pour les nouveaux modules de données. Le projet est configuré dans `supabase-config.js` avec une URL et une clé publishable publique ; cela ne prouve pas que les migrations ont été appliquées ni que le projet est prêt pour des données réelles. Aucun secret serveur n'est stocké dans le dépôt. Les pages `facturation.html` et les registres Transactions/Dépenses de `app.html` utilisent Supabase après connexion, si les migrations correspondantes sont présentes. Après connexion, Vue d’ensemble, Trésorerie et Rapports calculent leurs vues depuis au plus 200 transactions manuelles de la première entreprise sélectionnée; aucun solde bancaire n'est fourni. L’Équipe lit les membres et permet aux administrateurs de modifier les rôles via une fonction PostgreSQL contrôlée. Les invitations ne sont pas encore configurées. Les visiteurs déconnectés voient toujours une démo.
 
 ## 1. Créer le projet
 1. Créez un projet Supabase dédié à l'environnement de développement/test.
@@ -15,6 +15,7 @@ Dans SQL Editor ou avec Supabase CLI, appliquez les migrations dans l'ordre uniq
 2. `supabase/migrations/20261029120000_multy_invoicing.sql` ajoute les clients et brouillons de facture avec isolation par entreprise, règles d'accès par rôle et totaux calculés depuis les lignes.
 3. `supabase/migrations/20261030120000_multy_transactions.sql` ajoute la date opérationnelle et la catégorie au registre des transactions.
 4. `supabase/migrations/20261101120000_multy_expenses.sql` ajoute le registre de dépenses avec RLS par entreprise et des droits de mutation selon le rôle.
+5. `supabase/migrations/20261201090000_multy_team_access.sql` autorise la lecture des noms de profil entre membres du même cabinet et les changements de rôle audités par un administrateur.
 
 La chaîne de migrations n'a pas été appliquée au projet Supabase réel. Appliquez-la d'abord à une base de test isolée, exécutez `tests/test_supabase_migrations.py`, puis faites une revue de sécurité. Vérifiez le résultat dans Database / Tables et Authentication / Policies avant tout test.
 

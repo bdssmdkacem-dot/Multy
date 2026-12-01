@@ -10,6 +10,9 @@
   ));
   let connected = false;
   let companyId = null;
+  let firmId = null;
+  let currentRole = null;
+  let currentUserId = null;
   let transactions = [];
 
   function toast(message) {
@@ -254,6 +257,73 @@
     render();
   }
 
+  async function renderTeamModule() {
+    if (!connected || !firmId || !$('#modulePage').classList.contains('active') || $('#crumb').textContent !== 'Équipe') return;
+    const root = $('#modulePage');
+    root.innerHTML = `<div class="module-banner" role="status">Membres et rôles réels de cet espace. Les adresses e-mail ne sont pas exposées dans le répertoire.</div>
+      <div class="module-toolbar"><button class="btn" id="inviteMember" type="button" disabled>Inviter un membre</button><span class="small">Les invitations seront activées avec le service d’invitation sécurisé.</span></div>
+      <section class="card module-card"><h2>Membres de l’espace</h2><div class="module-table"><table><thead><tr><th>Membre</th><th>Rôle</th><th>Ajouté le</th></tr></thead><tbody id="teamRows"></tbody></table></div><div id="teamEmpty" class="empty" style="display:block">Aucun membre trouvé.</div></section>
+      <section class="card module-card"><h2>Autorisations par rôle</h2><p><strong>Administrateur</strong> : gestion de l’espace et des membres.</p><p><strong>Comptable</strong> : gestion des opérations et factures.</p><p><strong>Lecture seule</strong> : consultation des données.</p></section>`;
+    const banner = root.querySelector('.module-banner');
+    try {
+      const { data: members, error: membersError } = await client.from('firm_members')
+        .select('user_id,role,created_at').eq('firm_id', firmId).order('created_at', { ascending: true });
+      if (membersError) throw membersError;
+      const userIds = (members || []).map(member => member.user_id);
+      const { data: profiles, error: profilesError } = userIds.length
+        ? await client.from('profiles').select('id,display_name').in('id', userIds)
+        : { data: [], error: null };
+      if (profilesError) throw profilesError;
+      const names = new Map((profiles || []).map(profile => [profile.id, profile.display_name?.trim()]));
+      const roleLabels = { firm_admin: 'Administrateur', accountant: 'Comptable', read_only: 'Lecture seule' };
+      const body = root.querySelector('#teamRows');
+      body.replaceChildren(...(members || []).map(member => {
+        const row = document.createElement('tr');
+        const memberCell = document.createElement('td');
+        const person = document.createElement('div');
+        person.className = 'transaction-name';
+        const avatar = document.createElement('div');
+        avatar.className = 'merchant-icon';
+        const name = names.get(member.user_id) || `Membre ${member.user_id.slice(0, 8)}`;
+        avatar.textContent = name.slice(0, 1).toLocaleUpperCase('fr');
+        const identity = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = name;
+        const detail = document.createElement('span');
+        detail.textContent = member.user_id === currentUserId ? 'Votre compte' : `ID · ${member.user_id.slice(0, 8)}`;
+        identity.append(strong, detail);
+        person.append(avatar, identity);
+        memberCell.append(person);
+        const roleCell = document.createElement('td');
+        if (currentRole === 'firm_admin' && member.user_id !== currentUserId) {
+          const select = document.createElement('select');
+          select.dataset.teamUserId = member.user_id;
+          select.setAttribute('aria-label', `Rôle de ${name}`);
+          for (const [role, label] of Object.entries(roleLabels)) {
+            const option = document.createElement('option');
+            option.value = role;
+            option.textContent = label;
+            option.selected = role === member.role;
+            select.append(option);
+          }
+          roleCell.append(select);
+        } else {
+          roleCell.textContent = roleLabels[member.role] || 'Rôle non reconnu';
+        }
+        const dateCell = document.createElement('td');
+        dateCell.textContent = member.created_at ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(member.created_at)) : '—';
+        row.append(memberCell, roleCell, dateCell);
+        return row;
+      }));
+      root.querySelector('#teamEmpty').style.display = members?.length ? 'none' : 'block';
+      banner.textContent = currentRole === 'firm_admin'
+        ? 'Membres et rôles réels de cet espace. Vous pouvez modifier le rôle des autres membres; les changements sont enregistrés et audités.'
+        : 'Membres et rôles réels de cet espace. Seuls les administrateurs peuvent modifier les rôles.';
+    } catch (error) {
+      banner.textContent = 'Impossible de charger les membres : ' + String(error.message || error).slice(0, 180) + ' · Vérifiez les migrations et les politiques d’accès.';
+    }
+  }
+
   async function loadTransactions() {
     const { data, error } = await client.from('transactions')
       .select('id,description,amount,currency,category,occurred_on')
@@ -278,17 +348,21 @@
     }
 
     connected = true;
+    currentUserId = session.user.id;
     $('#accountLink').hidden = true;
     $('#signOut').hidden = false;
     const { data: memberships, error: membershipError } = await client.from('firm_members')
-      .select('firm_id,role').limit(1);
+      .select('firm_id,role').order('created_at', { ascending: true }).order('firm_id', { ascending: true }).limit(1);
     if (membershipError) throw membershipError;
     if (!memberships?.length) {
       location.href = './auth.html';
       return;
     }
+    firmId = memberships[0].firm_id;
+    currentRole = memberships[0].role;
+    renderTeamModule();
     const { data: companies, error: companyError } = await client.from('companies')
-      .select('id,name').eq('firm_id', memberships[0].firm_id)
+      .select('id,name').eq('firm_id', firmId)
       .order('created_at', { ascending: true }).order('id', { ascending: true });
     if (companyError) throw companyError;
     if (!companies?.length) {
@@ -372,6 +446,28 @@
 
   document.querySelectorAll('.nav button[data-page="Rapports"]').forEach(button => {
     button.addEventListener('click', () => setTimeout(renderReportsModule, 0), true);
+  });
+
+  document.querySelectorAll('.nav button[data-page="Équipe"]').forEach(button => {
+    button.addEventListener('click', () => setTimeout(renderTeamModule, 0), true);
+  });
+
+  document.addEventListener('change', async event => {
+    const select = event.target;
+    if (!select.matches('#teamRows select[data-team-user-id]') || currentRole !== 'firm_admin') return;
+    select.disabled = true;
+    const { error } = await client.rpc('change_firm_member_role', {
+      p_firm_id: firmId,
+      p_user_id: select.dataset.teamUserId,
+      p_role: select.value
+    });
+    if (error) {
+      toast('Modification refusée : ' + String(error.message || error).slice(0, 160));
+      await renderTeamModule();
+      return;
+    }
+    toast('Rôle mis à jour et journalisé.');
+    await renderTeamModule();
   });
 
   start().catch(error => {

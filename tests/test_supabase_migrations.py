@@ -43,6 +43,7 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
             "20261029120000_multy_invoicing.sql",
             "20261030120000_multy_transactions.sql",
             "20261101120000_multy_expenses.sql",
+            "20261201090000_multy_team_access.sql",
         ]
 
         with psycopg.connect(test_dsn, autocommit=True) as db:
@@ -88,9 +89,47 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 (firm_a, alice, firm_b, bob, firm_a, reader),
             )
             db.execute(
+                "update public.profiles set display_name = case id when %s then 'Alice Admin' when %s then 'Bob Admin' when %s then 'Read Only' end where id in (%s, %s, %s)",
+                (alice, bob, reader, alice, bob, reader),
+            )
+            db.execute(
                 "insert into public.companies (id, firm_id, name) values (%s, %s, 'Atelier A'), (%s, %s, 'Entreprise B')",
                 (company_a, firm_a, company_b, firm_b),
             )
+
+            with db.transaction():
+                db.execute("set local role authenticated")
+                db.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(alice),))
+                visible_profiles = db.execute(
+                    "select id, display_name from public.profiles order by display_name"
+                ).fetchall()
+                assert (reader, "Read Only") in visible_profiles
+                assert all(profile_id != bob for profile_id, _ in visible_profiles)
+                db.execute(
+                    "select public.change_firm_member_role(%s, %s, 'accountant')",
+                    (firm_a, reader),
+                )
+                assert db.execute(
+                    "select role from public.firm_members where firm_id = %s and user_id = %s",
+                    (firm_a, reader),
+                ).fetchone() == ("accountant",)
+
+            assert db.execute(
+                "select action, details from public.audit_logs where entity_id = %s",
+                (str(reader),),
+            ).fetchone() == (
+                "firm_member.role_changed",
+                {"from_role": "read_only", "to_role": "accountant"},
+            )
+
+            with db.transaction():
+                db.execute("set local role authenticated")
+                db.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(reader),))
+                with pytest.raises(InsufficientPrivilege):
+                    db.execute(
+                        "select public.change_firm_member_role(%s, %s, 'read_only')",
+                        (firm_a, alice),
+                    )
 
             client_a = uuid4()
             invoice_a = uuid4()

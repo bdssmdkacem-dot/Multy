@@ -122,6 +122,50 @@ test('authenticated transactions replace demo rows and persist signed MAD entrie
   await expect(page.locator('#transactionRows tr').first()).toContainText('Informatique');
 });
 
+test('team directory loads firm members and admins can change another member role', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `(() => {
+      const firmId = '22222222-2222-4222-8222-222222222222';
+      const adminId = '11111111-1111-4111-8111-111111111111';
+      const memberId = '33333333-3333-4333-8333-333333333333';
+      const members = [
+        { firm_id: firmId, user_id: adminId, role: 'firm_admin', created_at: '2026-10-01T00:00:00Z' },
+        { firm_id: firmId, user_id: memberId, role: 'read_only', created_at: '2026-10-02T00:00:00Z' }
+      ];
+      window.__roleChanges = [];
+      const client = {
+        auth: { getSession: async () => ({ data: { session: { user: { id: adminId } } }, error: null }), signOut: async () => ({ error: null }) },
+        rpc: async (_name, args) => { window.__roleChanges.push(args); members[1].role = args.p_role; return { error: null }; },
+        from(table) {
+          const query = { filters: {}, ids: [], select() { return this; }, order() { return this; }, limit() { return this; },
+            eq(key, value) { this.filters[key] = value; return this; },
+            in(_key, value) { this.ids = value; return this; },
+            then(resolve) {
+              const data = table === 'firm_members' ? (this.filters.firm_id ? members : [members[0]])
+                : table === 'companies' ? [{ id: '44444444-4444-4444-8444-444444444444', name: 'Atelier test' }]
+                : table === 'profiles' ? [{ id: adminId, display_name: 'Admin Test' }, { id: memberId, display_name: 'Membre Test' }].filter(row => this.ids.includes(row.id))
+                : [];
+              resolve({ data, error: null });
+            }
+          };
+          return query;
+        }
+      };
+      window.supabase = { createClient: () => client };
+    })();`
+  }));
+  await page.goto('./app.html');
+  await page.locator('.nav button[data-page="Équipe"]').click();
+  await expect(page.locator('#teamRows')).toContainText('Admin Test');
+  await expect(page.locator('#teamRows')).toContainText('Membre Test');
+  await expect(page.locator('#inviteMember')).toBeDisabled();
+  const role = page.locator('#teamRows select[data-team-user-id]');
+  await role.selectOption('accountant');
+  await expect.poll(() => page.evaluate(() => window.__roleChanges.length)).toBe(1);
+  await expect(role).toHaveValue('accountant');
+});
+
 test('authenticated expenses load only the active company and persist expense and status changes', async ({ page }, testInfo) => {
   await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
     contentType: 'application/javascript',
