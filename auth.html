@@ -32,6 +32,12 @@
   const form = $('authForm'), signupTab = $('signupTab'), loginTab = $('loginTab');
   let mode = 'signup';
   function message(text, kind='error') { const box=$('message'); box.textContent=text; box.className='message show '+kind; }
+  async function createInitialFirm(client, value) {
+    const firmName=String(value||'').trim();
+    if(firmName.length<2 || firmName.length>180) throw new Error('Le nom doit contenir entre 2 et 180 caractères.');
+    const {error}=await client.rpc('create_initial_firm',{p_name:firmName});
+    if(error) throw error;
+  }
   function setMode(next) {
     mode=next; const signup=mode==='signup';
     signupTab.setAttribute('aria-selected',String(signup)); loginTab.setAttribute('aria-selected',String(!signup));
@@ -56,22 +62,20 @@
     $('submitBtn').disabled=true;
     try {
       if(mode==='signup' && window.__multyNeedsFirm) {
-        const firmName=$('firmName').value.trim();
-        if(firmName.length<2 || firmName.length>180) throw new Error('Le nom doit contenir entre 2 et 180 caractères.');
-        const {error: firmError}=await client.rpc('create_initial_firm',{p_name:firmName});
-        if(firmError) throw firmError;
+        await createInitialFirm(client,$('firmName').value);
         window.__multyNeedsFirm=false;
         message('Espace créé. Le tableau de bord reste une démo et ne stocke pas encore les transactions dans Supabase.','success');
         setTimeout(()=>location.href='./app.html',900);
       } else if(mode==='signup') {
-        const {data,error}=await client.auth.signUp({email,password,options:{data:{display_name:$('displayName').value.trim()},emailRedirectTo:new URL('./auth.html',location.href).href}});
+        const displayName=$('displayName').value.trim(), firmName=$('firmName').value.trim();
+        if(firmName.length<2 || firmName.length>180) throw new Error('Le nom doit contenir entre 2 et 180 caractères.');
+        const {data,error}=await client.auth.signUp({email,password,options:{data:{display_name:displayName,firm_name:firmName},emailRedirectTo:new URL('./auth.html',location.href).href}});
         if(error) throw error;
         if(!data.user) throw new Error('Le compte n’a pas pu être créé.');
         if(!data.session) {
           message('Demande envoyée. Consultez votre boîte e-mail pour confirmer votre adresse avant de vous connecter.','success');
         } else {
-          const {error: firmError}=await client.rpc('create_initial_firm',{p_name:$('firmName').value.trim()});
-          if(firmError) throw firmError;
+          await createInitialFirm(client,firmName);
           message('Compte créé et espace initialisé. La connexion est active sur cet appareil.','success');
         }
       } else {
@@ -81,10 +85,11 @@
         const {data: memberships,error: membershipError}=await client.from('firm_members').select('firm_id').limit(1);
         if(membershipError) throw membershipError;
         if(!memberships || memberships.length===0) {
-          const firmName=prompt('Nom de votre cabinet ou entreprise pour initialiser votre espace :');
+          const savedFirmName=data.session.user.user_metadata?.firm_name;
+          const firmName=typeof savedFirmName==='string' && savedFirmName.trim().length>=2
+            ? savedFirmName : prompt('Nom de votre cabinet ou entreprise pour initialiser votre espace :');
           if(!firmName || firmName.trim().length<2) { message('Connexion réussie. Votre espace reste à initialiser ; reconnectez-vous pour terminer.','success'); return; }
-          const {error: firmError}=await client.rpc('create_initial_firm',{p_name:firmName.trim()});
-          if(firmError) throw firmError;
+          await createInitialFirm(client,firmName);
         }
         message('Connexion réussie. Le tableau de bord est encore une démo et ne stocke pas les opérations dans Supabase.','success');
         setTimeout(()=>location.href='./app.html',900);
@@ -106,6 +111,13 @@
       if(memberships && memberships.length) {
         message('Adresse confirmée. Vous êtes connecté ; le tableau de bord reste une démo locale.','success');
         loginTab.click();
+        return;
+      }
+      const savedFirmName=session.user.user_metadata?.firm_name;
+      if(typeof savedFirmName==='string' && savedFirmName.trim().length>=2 && savedFirmName.trim().length<=180) {
+        await createInitialFirm(client,savedFirmName);
+        message('Adresse confirmée. Votre espace professionnel a été créé.','success');
+        setTimeout(()=>location.href='./app.html',900);
         return;
       }
       message('Adresse confirmée. Saisissez le nom du cabinet ou de votre entreprise pour terminer la création de votre espace.','success');

@@ -353,6 +353,30 @@ test('account page exposes signup/login modes and has public Supabase configurat
   expect(config.publishableKey).not.toContain('sb_secret');
 });
 
+test('confirmed signup creates its first firm from the account metadata', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `(() => {
+      const user = { id: '11111111-1111-4111-8111-111111111111', user_metadata: { display_name: 'Test Account', firm_name: 'Cabinet Atlas' } };
+      window.__firmProvisioning = [];
+      const client = {
+        auth: { getSession: async () => ({ data: { session: { user } }, error: null }) },
+        from() {
+          const query = { select() { return this; }, limit() { return this; }, then(resolve) { resolve({ data: [], error: null }); } };
+          return query;
+        },
+        async rpc(name, args) { window.__firmProvisioning.push({ name, args }); return { data: '22222222-2222-4222-8222-222222222222', error: null }; }
+      };
+      window.supabase = { createClient: () => client };
+    })();`
+  }));
+  await page.goto('./auth.html');
+  await expect(page.locator('#message')).toContainText('Votre espace professionnel a été créé');
+  await expect.poll(() => page.evaluate(() => window.__firmProvisioning)).toEqual([{
+    name: 'create_initial_firm', args: { p_name: 'Cabinet Atlas' }
+  }]);
+});
+
 test('billing calculates totals and saves a local invoice draft', async ({ page }) => {
   await page.goto('./facturation.html');
   await page.evaluate(() => localStorage.clear());

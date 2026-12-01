@@ -27,7 +27,7 @@ Dans Authentication / URL Configuration, configurez :
 - Site URL : l'URL du site de test/publication.
 - Redirect URLs : l'URL exacte du site suivie de `/app.html`, et l'URL locale de développement utilisée pendant les tests.
 
-La page `auth.html` fournit le formulaire d'inscription et de connexion, avec confirmation e-mail prise en charge par Supabase Auth. Elle appelle `create_initial_firm` uniquement si Supabase retourne une session immédiatement après l'inscription. Si la confirmation e-mail est activée, le compte est créé d'abord et le cabinet initial doit encore être provisionné après confirmation/connexion ; ce parcours doit être finalisé avant ouverture publique.
+La page `auth.html` fournit le formulaire d'inscription et de connexion, avec confirmation e-mail prise en charge par Supabase Auth. Le nom du cabinet saisi à l'inscription est enregistré dans les métadonnées modifiables du compte uniquement comme donnée de démarrage, jamais comme preuve d'autorisation. Si la confirmation e-mail est activée, la page reprend ce nom après confirmation et appelle `create_initial_firm`; la fonction SQL n'accepte que l'utilisateur authentifié courant et crée le cabinet et son premier administrateur dans une transaction. Si ces métadonnées sont absentes, l'utilisateur doit saisir le nom après connexion. Ce flux nécessite encore un test de bout en bout sur un projet Supabase de test avec confirmation et SMTP configurés.
 
 ## 4. Paramètres Auth obligatoires avant toute ouverture
 - Activer la confirmation e-mail.
