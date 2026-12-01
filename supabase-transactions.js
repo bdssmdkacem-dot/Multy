@@ -189,8 +189,8 @@
     companyId = companies[0].id;
     $('.workspace strong').firstChild.textContent = companies[0].name;
     $('#transactionsNotice').hidden = false;
-    $('#transactionsNotice').textContent = 'Transactions et indicateurs calculés depuis les 200 opérations les plus récentes de cette entreprise, synchronisés avec Supabase. Saisie manuelle uniquement; aucune banque connectée.';
-    $('#storageState').textContent = 'Transactions et indicateurs synchronisés dans Supabase · aucune banque connectée';
+    $('#transactionsNotice').textContent = 'Les transactions sont synchronisées avec Supabase. Les indicateurs sont calculés depuis les 200 opérations les plus récentes; autres modules restent des exemples. Saisie manuelle; aucune banque connectée.';
+    $('#storageState').textContent = 'Transactions sauvegardées dans Supabase · indicateurs limités aux 200 opérations les plus récentes · aucune banque connectée';
     await loadTransactions();
   }
 
