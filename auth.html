@@ -21,6 +21,9 @@
 <div id="firmWrap"><label for="firmName">Nom de votre cabinet ou entreprise</label><input id="firmName" name="firmName" maxlength="180" placeholder="Ex. Cabinet Atlas" required></div>
 <button class="submit" id="submitBtn" type="submit">Créer mon compte</button>
 </form>
+<button type="button" id="forgotPassword" class="back hidden">Mot de passe oublié ?</button>
+<form id="passwordResetRequest" class="hidden" novalidate><label for="resetEmail">Adresse e-mail du compte</label><input id="resetEmail" type="email" autocomplete="email" maxlength="254" required><button class="submit" id="sendReset" type="submit">Envoyer le lien de récupération</button><button type="button" id="backToLogin" class="back">Retour à la connexion</button></form>
+<form id="passwordRecovery" class="hidden" novalidate><label for="newPassword">Nouveau mot de passe</label><input id="newPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required><button class="submit" id="savePassword" type="submit">Enregistrer le nouveau mot de passe</button></form>
 <div class="message" id="message" role="status" aria-live="polite"></div>
 <p class="hint">En créant un compte, vous utilisez un environnement en préparation. N’y saisissez pas de données comptables réelles. La politique de confidentialité et les conditions doivent être finalisées avant l’ouverture publique.</p>
 </section></main>
@@ -30,7 +33,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const form = $('authForm'), signupTab = $('signupTab'), loginTab = $('loginTab');
-  let mode = 'signup';
+  let mode = 'signup', recoveryEmail = '';
   function message(text, kind='error') { const box=$('message'); box.textContent=text; box.className='message show '+kind; }
   async function createInitialFirm(client, value) {
     const firmName=String(value||'').trim();
@@ -40,6 +43,8 @@
   }
   function setMode(next) {
     mode=next; const signup=mode==='signup';
+    form.classList.remove('hidden'); $('passwordResetRequest').classList.add('hidden'); $('passwordRecovery').classList.add('hidden');
+    $('forgotPassword').classList.toggle('hidden',signup);
     signupTab.setAttribute('aria-selected',String(signup)); loginTab.setAttribute('aria-selected',String(!signup));
     $('formTitle').textContent=signup?'Créer votre compte':'Bon retour';
     $('subtitle').textContent=signup?'Inscrivez-vous avec votre adresse e-mail. La confirmation par e-mail peut être requise.':'Connectez-vous à votre espace professionnel.';
@@ -50,6 +55,47 @@
     $('submitBtn').textContent=signup?'Créer mon compte':'Se connecter';
     $('message').className='message';
   }
+  $('forgotPassword').addEventListener('click',()=>{
+    $('resetEmail').value=$('email').value.trim();
+    form.classList.add('hidden'); signupTab.closest('.tabs').classList.add('hidden');
+    $('forgotPassword').classList.add('hidden'); $('passwordResetRequest').classList.remove('hidden');
+    $('message').className='message'; $('resetEmail').focus();
+  });
+  $('backToLogin').addEventListener('click',()=>{
+    $('passwordResetRequest').classList.add('hidden'); form.classList.remove('hidden'); signupTab.closest('.tabs').classList.remove('hidden');
+    loginTab.click(); $('message').className='message';
+  });
+  $('passwordResetRequest').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const cfg=window.MULTY_SUPABASE_CONFIG, email=$('resetEmail').value.trim().toLowerCase();
+    if(!cfg?.url || !cfg?.publishableKey){message('Supabase n’est pas encore configuré.','error');return;}
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){message('Saisissez une adresse e-mail valide.','error');return;}
+    const button=$('sendReset'); button.disabled=true;
+    try {
+      const client=window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}});
+      const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo:new URL('./auth.html?mode=recovery',location.href).href});
+      if(error) throw error;
+      message('Si un compte correspond à cette adresse, un lien de récupération va être envoyé.','success');
+    } catch(error) { message(String(error?.message||'Impossible d’envoyer le lien.').slice(0,240)); }
+    finally { button.disabled=false; }
+  });
+  $('passwordRecovery').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const cfg=window.MULTY_SUPABASE_CONFIG, password=$('newPassword').value;
+    if(password.length<10 || password.length>128){message('Le mot de passe doit contenir entre 10 et 128 caractères.');return;}
+    const button=$('savePassword'); button.disabled=true;
+    try {
+      const client=window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}});
+      const {error}=await client.auth.updateUser({password});
+      if(error) throw error;
+      await client.auth.signOut();
+      history.replaceState(null,'',new URL('./auth.html',location.href).pathname);
+      $('passwordRecovery').classList.add('hidden'); form.classList.remove('hidden'); signupTab.closest('.tabs').classList.remove('hidden');
+      $('email').value=(recoveryEmail||$('resetEmail').value).trim().toLowerCase(); loginTab.click();
+      message('Mot de passe mis à jour. Vous pouvez vous connecter.','success');
+    } catch(error) { message(String(error?.message||'Impossible de modifier le mot de passe.').slice(0,240)); }
+    finally { button.disabled=false; }
+  });
   signupTab.addEventListener('click',()=>setMode('signup')); loginTab.addEventListener('click',()=>setMode('login'));
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -128,8 +174,20 @@
       $('firmName').focus();
     } catch(err) { message(String(err?.message||'Impossible de vérifier le compte.').slice(0,240)); }
   }
+  async function finishPasswordRecovery() {
+    const cfg=window.MULTY_SUPABASE_CONFIG;
+    if(!window.supabase || !cfg?.url || !cfg?.publishableKey) return;
+    const client=window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}});
+    const {data:{session},error}=await client.auth.getSession();
+    if(error || !session){message('Ce lien de récupération est invalide ou expiré. Demandez un nouveau lien.');return;}
+    recoveryEmail=session.user.email||'';
+    form.classList.add('hidden'); signupTab.closest('.tabs').classList.add('hidden'); $('forgotPassword').classList.add('hidden');
+    $('passwordRecovery').classList.remove('hidden'); $('newPassword').focus();
+    message('Choisissez un nouveau mot de passe pour votre compte.','success');
+  }
   setMode('signup');
-  finishConfirmedSession();
+  if(new URLSearchParams(location.search).get('mode')==='recovery') finishPasswordRecovery();
+  else finishConfirmedSession();
 })();
 </script>
 </body>

@@ -377,6 +377,48 @@ test('confirmed signup creates its first firm from the account metadata', async 
   }]);
 });
 
+test('account recovery sends an email with the recovery callback URL', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `(() => {
+      window.__recoveryRequest = null;
+      const client = { auth: { getSession: async () => ({ data: { session: null }, error: null }),
+        resetPasswordForEmail: async (email, options) => { window.__recoveryRequest = { email, options }; return { error: null }; } } };
+      window.supabase = { createClient: () => client };
+    })();`
+  }));
+  await page.goto('./auth.html');
+  await page.locator('#loginTab').click();
+  await page.locator('#forgotPassword').click();
+  await page.locator('#resetEmail').fill('owner@example.test');
+  await page.locator('#sendReset').click();
+  await expect(page.locator('#message')).toContainText('un lien de récupération va être envoyé');
+  expect(await page.evaluate(() => window.__recoveryRequest)).toMatchObject({
+    email: 'owner@example.test',
+    options: { redirectTo: expect.stringContaining('/auth.html?mode=recovery') }
+  });
+});
+
+test('recovery callback updates the password and returns to login', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `(() => {
+      window.__passwordUpdate = null;
+      const client = { auth: { getSession: async () => ({ data: { session: { user: { email: 'owner@example.test' } } }, error: null }),
+        updateUser: async input => { window.__passwordUpdate = input; return { error: null }; }, signOut: async () => ({ error: null }) } };
+      window.supabase = { createClient: () => client };
+    })();`
+  }));
+  await page.goto('./auth.html?mode=recovery');
+  await expect(page.locator('#passwordRecovery')).toBeVisible();
+  await page.locator('#newPassword').fill('a-new-test-password');
+  await page.locator('#savePassword').click();
+  await expect(page.locator('#message')).toContainText('Mot de passe mis à jour');
+  await expect(page.locator('#formTitle')).toHaveText('Bon retour');
+  expect(await page.evaluate(() => window.__passwordUpdate)).toEqual({ password: 'a-new-test-password' });
+  await expect(page.locator('#email')).toHaveValue('owner@example.test');
+});
+
 test('billing calculates totals and saves a local invoice draft', async ({ page }) => {
   await page.goto('./facturation.html');
   await page.evaluate(() => localStorage.clear());
