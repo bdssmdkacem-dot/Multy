@@ -179,6 +179,81 @@
     render();
   }
 
+  function renderReportsModule() {
+    if (!$('#modulePage').classList.contains('active') || $('#crumb').textContent !== 'Rapports') return;
+    const root = $('#modulePage');
+    root.innerHTML = `<div class="module-banner" role="status">Rapport indicatif basé sur les opérations manuelles des 200 dernières transactions chargées. Il ne constitue ni un journal comptable ni une déclaration fiscale.</div>
+      <div class="module-toolbar"><select id="reportPeriod" aria-label="Période du rapport"><option value="30">30 derniers jours</option><option value="90">90 derniers jours</option><option value="365">12 derniers mois</option><option value="all">Toutes les opérations chargées</option></select></div>
+      <div class="module-kpis"><article class="card module-kpi"><span>Entrées enregistrées</span><strong id="reportIncome">0,00 DH</strong></article><article class="card module-kpi"><span>Sorties enregistrées</span><strong id="reportExpenses">0,00 DH</strong></article><article class="card module-kpi"><span>Mouvement net indicatif</span><strong id="reportNet">0,00 DH</strong></article></div>
+      <section class="card module-card"><h2>Chiffre d’affaires HT</h2><p>Non calculé ici : les factures et les encaissements restent des sources distinctes.</p></section>
+      <section class="card module-card"><h2>Sorties par catégorie</h2><div class="report-bars" id="reportCategories"></div><div id="reportCategoriesEmpty" class="empty" style="display:block">Aucune sortie enregistrée sur cette période.</div></section>
+      <section class="card module-card module-table"><h2>Résumé mensuel</h2><table><thead><tr><th>Mois</th><th>Entrées</th><th>Sorties</th><th>Net indicatif</th></tr></thead><tbody id="reportMonths"></tbody></table></section>`;
+    const render = () => {
+      const days = $('#reportPeriod').value;
+      const cutoff = days === 'all' ? null : new Date(Date.now() - Number(days) * 86400000);
+      const rows = transactions.filter(row => {
+        const date = new Date(row.occurred_on + 'T23:59:59');
+        return (!cutoff || date >= cutoff) && date <= new Date();
+      });
+      const income = rows.reduce((sum, row) => sum + Math.max(0, Number(row.amount) || 0), 0);
+      const outflow = rows.reduce((sum, row) => sum + Math.max(0, -(Number(row.amount) || 0)), 0);
+      const money = value => new Intl.NumberFormat('fr-MA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' DH';
+      $('#reportIncome').textContent = money(income);
+      $('#reportExpenses').textContent = money(outflow);
+      $('#reportNet').textContent = money(income - outflow);
+
+      const categories = new Map();
+      for (const row of rows) {
+        const amount = Math.max(0, -(Number(row.amount) || 0));
+        if (!amount) continue;
+        const name = row.category || 'Sans catégorie';
+        categories.set(name, (categories.get(name) || 0) + amount);
+      }
+      const categoryRoot = $('#reportCategories');
+      const sortedCategories = [...categories].sort((a, b) => b[1] - a[1]);
+      const largest = Math.max(1, ...sortedCategories.map(([, amount]) => amount));
+      categoryRoot.replaceChildren(...sortedCategories.map(([name, amount]) => {
+        const line = document.createElement('div');
+        line.className = 'report-bar';
+        const label = document.createElement('span');
+        label.textContent = name;
+        const track = document.createElement('div');
+        track.className = 'report-bar-track';
+        const fill = document.createElement('span');
+        fill.style.width = `${Math.max(3, amount / largest * 100)}%`;
+        track.append(fill);
+        const total = document.createElement('strong');
+        total.textContent = money(amount);
+        line.append(label, track, total);
+        return line;
+      }));
+      $('#reportCategoriesEmpty').style.display = sortedCategories.length ? 'none' : 'block';
+
+      const monthRows = Array.from({ length: 6 }, (_, index) => new Date(new Date().getFullYear(), new Date().getMonth() - 5 + index, 1))
+        .map(month => {
+          const monthTransactions = rows.filter(row => {
+            const date = new Date(row.occurred_on + 'T12:00:00');
+            return date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth();
+          });
+          const monthIncome = monthTransactions.reduce((sum, row) => sum + Math.max(0, Number(row.amount) || 0), 0);
+          const monthOutflow = monthTransactions.reduce((sum, row) => sum + Math.max(0, -(Number(row.amount) || 0)), 0);
+          return { month, monthIncome, monthOutflow };
+        });
+      $('#reportMonths').replaceChildren(...monthRows.map(item => {
+        const tr = document.createElement('tr');
+        const label = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(item.month);
+        for (const value of [label, money(item.monthIncome), money(item.monthOutflow), money(item.monthIncome - item.monthOutflow)]) {
+          const td = document.createElement('td');
+          td.textContent = value;
+          tr.append(td);
+        }
+        return tr;
+      }));
+    };
+    $('#reportPeriod').addEventListener('change', render);
+    render();
+  }
+
   async function loadTransactions() {
     const { data, error } = await client.from('transactions')
       .select('id,description,amount,currency,category,occurred_on')
@@ -191,6 +266,7 @@
     window.__multyTransactionsReady = true;
     updateDashboard();
     renderTreasuryModule();
+    renderReportsModule();
   }
 
   async function start() {
@@ -230,7 +306,7 @@
     companyId = companies[0].id;
     $('.workspace strong').firstChild.textContent = companies[0].name;
     $('#transactionsNotice').hidden = false;
-    $('#transactionsNotice').textContent = 'Les transactions sont synchronisées avec Supabase. Les indicateurs sont calculés depuis les 200 opérations les plus récentes; autres modules restent des exemples. Saisie manuelle; aucune banque connectée.';
+    $('#transactionsNotice').textContent = 'Les transactions sont synchronisées avec Supabase. Les indicateurs sont calculés depuis les 200 opérations les plus récentes; autres modules restent des exemples à l’exception de Trésorerie et Rapports. Saisie manuelle; aucune banque connectée.';
     $('#storageState').textContent = 'Transactions sauvegardées dans Supabase · indicateurs limités aux 200 opérations les plus récentes · aucune banque connectée';
     await loadTransactions();
   }
@@ -292,6 +368,10 @@
 
   document.querySelectorAll('.nav button[data-page="Trésorerie"]').forEach(button => {
     button.addEventListener('click', () => setTimeout(renderTreasuryModule, 0), true);
+  });
+
+  document.querySelectorAll('.nav button[data-page="Rapports"]').forEach(button => {
+    button.addEventListener('click', () => setTimeout(renderReportsModule, 0), true);
   });
 
   start().catch(error => {
