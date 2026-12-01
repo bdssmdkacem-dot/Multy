@@ -424,10 +424,17 @@ test('billing calculates totals and saves a local invoice draft', async ({ page 
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.getByRole('button', { name: /Nouvelle facture/ }).click();
+  await expect(page.locator('#vatRate')).toHaveValue('');
+  await expect(page.locator('#totalVat')).toHaveText('À renseigner');
+  await expect(page.locator('#totalTtc')).toHaveText('À renseigner');
   await page.locator('#clientName').fill('Client test');
   await page.locator('.line-description').fill('Conseil');
   await page.locator('.line-quantity').fill('2');
   await page.locator('.line-unit').fill('100');
+  await page.getByRole('button', { name: 'Enregistrer le brouillon' }).click();
+  await expect(page.locator('#invoiceRows tr')).toHaveCount(4);
+  await expect.poll(() => page.locator('#vatRate').evaluate(input => input.validity.valueMissing)).toBe(true);
+  await page.locator('#vatRate').fill('20');
   await expect(page.locator('#totalHt')).toContainText('200');
   await expect(page.locator('#totalVat')).toContainText('40');
   await expect(page.locator('#totalTtc')).toContainText('240');
@@ -484,6 +491,7 @@ test('authenticated billing saves and reloads a tenant draft through Supabase', 
   await page.locator('.line-description').fill('Conseil');
   await page.locator('.line-quantity').fill('2');
   await page.locator('.line-unit').fill('100');
+  await page.locator('#vatRate').fill('20');
   await page.locator('#invoiceForm [type="submit"]').click();
   await expect(page.locator('#invoiceRows tr')).toHaveCount(1);
   await expect(page.locator('#invoiceRows tr').first()).toContainText('Client persistant');
