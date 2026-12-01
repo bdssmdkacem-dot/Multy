@@ -139,6 +139,45 @@
     }
   }
 
+  function renderTreasuryModule() {
+    if (!$('#modulePage').classList.contains('active') || $('#crumb').textContent !== 'Trésorerie') return;
+    const root = $('#modulePage');
+    root.innerHTML = `<div class="module-banner" role="status">Mouvements manuels uniquement · aucun compte bancaire n’est connecté. Jusqu’aux 200 opérations les plus récentes sont chargées.</div>
+      <div class="module-toolbar"><select id="treasuryPeriod" aria-label="Période"><option value="30">30 derniers jours</option><option value="90">90 derniers jours</option><option value="365">12 derniers mois</option><option value="all">Toutes les opérations chargées</option></select><input id="treasurySearch" type="search" placeholder="Rechercher une opération" aria-label="Rechercher une opération"></div>
+      <div class="module-kpis"><article class="card module-kpi"><span>Entrées enregistrées</span><strong id="treasuryIncome">0,00 DH</strong></article><article class="card module-kpi"><span>Sorties enregistrées</span><strong id="treasuryExpenses">0,00 DH</strong></article><article class="card module-kpi"><span>Mouvement net</span><strong id="treasuryNet">0,00 DH</strong></article></div>
+      <section class="card module-card module-table"><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Type</th><th>Montant</th></tr></thead><tbody id="treasuryRows"></tbody></table><div id="treasuryEmpty" class="empty" style="display:block">Aucune opération sur cette période.</div></section>`;
+    const render = () => {
+      const days = $('#treasuryPeriod').value;
+      const cutoff = days === 'all' ? null : new Date(Date.now() - Number(days) * 86400000);
+      const query = $('#treasurySearch').value.trim().toLocaleLowerCase('fr');
+      const periodRows = transactions.filter(row => {
+        const date = new Date(row.occurred_on + 'T23:59:59');
+        return (!cutoff || date >= cutoff) && date <= new Date();
+      });
+      const visible = periodRows.filter(row => `${row.description} ${row.category}`.toLocaleLowerCase('fr').includes(query));
+      const income = periodRows.reduce((sum, row) => sum + Math.max(0, Number(row.amount) || 0), 0);
+      const outflow = periodRows.reduce((sum, row) => sum + Math.max(0, -(Number(row.amount) || 0)), 0);
+      const money = value => new Intl.NumberFormat('fr-MA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' DH';
+      $('#treasuryIncome').textContent = money(income);
+      $('#treasuryExpenses').textContent = money(outflow);
+      $('#treasuryNet').textContent = money(income - outflow);
+      const body = $('#treasuryRows');
+      body.replaceChildren(...visible.map(row => {
+        const tr = document.createElement('tr');
+        for (const value of [formatDate(row.occurred_on), row.description, row.category, Number(row.amount) >= 0 ? 'Entrée' : 'Sortie', (Number(row.amount) >= 0 ? '+' : '−') + money(Math.abs(Number(row.amount)))]) {
+          const td = document.createElement('td');
+          td.textContent = value;
+          tr.append(td);
+        }
+        return tr;
+      }));
+      $('#treasuryEmpty').style.display = visible.length ? 'none' : 'block';
+    };
+    $('#treasuryPeriod').addEventListener('change', render);
+    $('#treasurySearch').addEventListener('input', render);
+    render();
+  }
+
   async function loadTransactions() {
     const { data, error } = await client.from('transactions')
       .select('id,description,amount,currency,category,occurred_on')
@@ -150,6 +189,7 @@
     renderTable();
     window.__multyTransactionsReady = true;
     updateDashboard();
+    renderTreasuryModule();
   }
 
   async function start() {
@@ -247,6 +287,10 @@
 
   document.querySelectorAll('.nav button[data-page="Transactions"]').forEach(button => {
     button.addEventListener('click', () => setTimeout(renderTransactionsModule, 0), true);
+  });
+
+  document.querySelectorAll('.nav button[data-page="Trésorerie"]').forEach(button => {
+    button.addEventListener('click', () => setTimeout(renderTreasuryModule, 0), true);
   });
 
   start().catch(error => {
