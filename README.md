@@ -70,6 +70,7 @@ La page d’authentification ne fonctionne pas tant que le projet Supabase n’e
 
 ### Phase 5 — inscription et ouverture des comptes (dernière grande étape produit)
 - [ ] Concevoir puis tester l'inscription, la connexion, la vérification de l'adresse e-mail et la récupération de compte.
+- [x] Ajouter l'interface de récupération de mot de passe avec réponse anti-énumération et mise à jour via la session Supabase de récupération; le SMTP réel et les liens de production restent à configurer et tester.
 - [ ] Activer les rôles et autorisations côté serveur avant toute utilisation de données réelles.
 - [ ] Tester les parcours d'inscription et de connexion sur mobile, les erreurs, les sessions et la récupération de compte.
 - [ ] Ouvrir les inscriptions uniquement après revue de sécurité, confidentialité et restauration des sauvegardes.
