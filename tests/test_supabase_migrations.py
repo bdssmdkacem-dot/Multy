@@ -95,7 +95,6 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
             client_a = uuid4()
             invoice_a = uuid4()
             line_a = uuid4()
-            expense_a = uuid4()
             with db.transaction():
                 db.execute("set local role authenticated")
                 db.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(alice),))
@@ -106,15 +105,16 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                     """,
                     (company_a,),
                 )
-                db.execute(
+                expense_a = db.execute(
                     """
                     insert into public.expenses
-                      (id, company_id, supplier, description, amount, category, spent_on, status)
-                    values (%s, %s, 'Private Supplier', 'Sensitive office purchase', 74.90,
+                      (company_id, supplier, description, amount, category, spent_on, status)
+                    values (%s, 'Private Supplier', 'Sensitive office purchase', 74.90,
                       'Locaux', date '2026-10-10', 'review')
+                    returning id
                     """,
-                    (expense_a, company_a),
-                )
+                    (company_a,),
+                ).fetchone()[0]
                 db.execute(
                     "update public.expenses set status = 'paid', updated_at = now() where id = %s",
                     (expense_a,),
