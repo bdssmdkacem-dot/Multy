@@ -35,6 +35,65 @@
       .format(new Date(value + 'T12:00:00'));
   }
 
+  function updateDashboard() {
+    const period = $('#period')?.value || 'month';
+    const today = new Date();
+    const months = period === 'year' ? 12 : period === 'quarter' ? 3 : 1;
+    const start = new Date(today.getFullYear(), today.getMonth() - months + 1, 1);
+    const inPeriod = transactions.filter(row => {
+      const date = new Date(row.occurred_on + 'T12:00:00');
+      return date >= start && date <= today;
+    });
+    const income = inPeriod.reduce((sum, row) => sum + Math.max(0, Number(row.amount) || 0), 0);
+    const expenses = inPeriod.reduce((sum, row) => sum + Math.max(0, -(Number(row.amount) || 0)), 0);
+    const net = income - expenses;
+    const money = value => new Intl.NumberFormat('fr-MA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' DH';
+    $('#balanceMetric').textContent = money(net);
+    $('#incomeMetric').textContent = money(income);
+    $('#expenseMetric').textContent = money(expenses);
+    $('#balanceFoot').textContent = 'Mouvement net enregistré · pas un solde bancaire';
+    $('#incomeFoot').textContent = `${inPeriod.filter(row => Number(row.amount) > 0).length} entrée(s) enregistrée(s)`;
+    $('#expenseFoot').textContent = `${inPeriod.filter(row => Number(row.amount) < 0).length} sortie(s) enregistrée(s)`;
+    $('#invoiceMetric').textContent = '—';
+    $('#invoiceMetric').closest('.metric').querySelector('.metric-top').firstChild.textContent = 'Factures · données séparées';
+    $('#invoiceMetric').nextElementSibling.textContent = 'Les brouillons ne sont pas des encaissements';
+    $('#cashMovement').textContent = money(net);
+    $('#cashMovementNote').textContent = 'Calculé depuis les transactions manuelles · aucune banque connectée';
+    $('#cashAccounts').hidden = true;
+    const chartNote = $('#cashChartNote');
+    if (chartNote) chartNote.textContent = 'Agrégé sur les 200 transactions les plus récentes chargées pour cette entreprise.';
+
+    const chartMonths = Array.from({ length: 6 }, (_, index) => new Date(today.getFullYear(), today.getMonth() - 5 + index, 1));
+    const monthlyIncome = chartMonths.map(month => transactions.reduce((total, row) => {
+      const date = new Date(row.occurred_on + 'T12:00:00');
+      if (date.getFullYear() !== month.getFullYear() || date.getMonth() !== month.getMonth()) return total;
+      return total + Math.max(0, Number(row.amount) || 0);
+    }, 0));
+    const monthlyExpenses = chartMonths.map(month => transactions.reduce((total, row) => {
+      const date = new Date(row.occurred_on + 'T12:00:00');
+      if (date.getFullYear() !== month.getFullYear() || date.getMonth() !== month.getMonth()) return total;
+      return total + Math.max(0, -(Number(row.amount) || 0));
+    }, 0));
+    const max = Math.max(1, ...monthlyIncome, ...monthlyExpenses);
+    const toPoints = values => values.map((value, index) => `${35 + index * 106},${200 - (value / max) * 165}`).join(' ');
+    const incomePoints = toPoints(monthlyIncome), expensePoints = toPoints(monthlyExpenses);
+    const svg = $('#cashChart');
+    const paths = svg?.querySelectorAll('path');
+    if (paths?.length >= 4) {
+      paths[1].setAttribute('d', `M${incomePoints.replaceAll(' ', ' L')} L565 205 L35 205Z`);
+      paths[2].setAttribute('d', `M${incomePoints.replaceAll(' ', ' L')}`);
+      paths[3].setAttribute('d', `M${expensePoints.replaceAll(' ', ' L')}`);
+    }
+    const labels = $('#cashChartLabels');
+    if (labels) labels.replaceChildren(...chartMonths.map(month => {
+      const label = document.createElement('span');
+      label.textContent = new Intl.DateTimeFormat('fr-FR', { month: 'short' }).format(month);
+      return label;
+    }));
+  }
+
+  window.__multyRefreshDashboard = updateDashboard;
+
   function localDate() {
     const now = new Date();
     return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -89,6 +148,8 @@
     if (error) throw error;
     transactions = data || [];
     renderTable();
+    window.__multyTransactionsReady = true;
+    updateDashboard();
   }
 
   async function start() {
@@ -128,8 +189,8 @@
     companyId = companies[0].id;
     $('.workspace strong').firstChild.textContent = companies[0].name;
     $('#transactionsNotice').hidden = false;
-    $('#transactionsNotice').textContent = 'Les transactions sont synchronisées avec Supabase. Les indicateurs, prévisions et autres modules restent des exemples; aucune banque n’est connectée.';
-    $('#storageState').textContent = 'Transactions sauvegardées dans Supabase · autres indicateurs en démo';
+    $('#transactionsNotice').textContent = 'Transactions et indicateurs calculés depuis les 200 opérations les plus récentes de cette entreprise, synchronisés avec Supabase. Saisie manuelle uniquement; aucune banque connectée.';
+    $('#storageState').textContent = 'Transactions et indicateurs synchronisés dans Supabase · aucune banque connectée';
     await loadTransactions();
   }
 
