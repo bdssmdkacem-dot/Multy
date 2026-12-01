@@ -37,7 +37,7 @@ export default {
     const displayName = typeof rawName === 'string' ? rawName.trim() : ''
     if (displayName.length > 100) return json({ error: 'Le nom ne peut pas dépasser 100 caractères.' }, 400)
 
-    const actorId = ctx.userClaims?.sub
+    const actorId = ctx.userClaims?.id
     if (typeof actorId !== 'string') return json({ error: 'Session invalide.' }, 401)
     const { data: membership, error: membershipError } = await ctx.supabase
       .from('firm_members')
