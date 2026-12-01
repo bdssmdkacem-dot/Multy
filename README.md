@@ -8,14 +8,15 @@ Multy est actuellement un site vitrine et un tableau de bord interactif de démo
 - Exemples de montants affichés en dirhams (DH / MAD).
 - Tableau de bord avec données fictives, recherche, filtre de période, ajout temporaire et export CSV.
 - Publication statique possible avec GitHub Pages.
-- Page Facturation de démonstration : brouillons locaux, lignes de facture et calcul HT / TVA / TTC ; aucun envoi ni stockage Supabase.
-- **Pas encore un SaaS commercial** : les pages métier ne sont pas connectées à une base persistante ; la page Auth, les migrations RLS et l'API de pilote ne constituent pas encore un parcours intégré. Pas de sauvegarde/restauration vérifiée ni d'intégration bancaire.
+- Page Facturation avec brouillons Supabase après connexion et migrations, ou exemples locaux en mode visiteur ; les factures ne sont pas émises.
+- **Pas encore un SaaS commercial** : les brouillons de facture, les transactions manuelles et le registre des dépenses ont des parcours Supabase limités après application des migrations. Le reste du tableau de bord demeure une démonstration. Pas de sauvegarde/restauration vérifiée ni d'intégration bancaire.
 - Les chiffres et opérations de démonstration ne doivent pas être utilisés comme comptabilité réelle.
 
 ## Supabase — intégration en préparation
 
 - [x] Ajouter une page d’inscription/connexion et des migrations PostgreSQL RLS sur la branche de travail.
 - [x] Ajouter le schéma RLS de base pour clients et brouillons de facture ; il reste à l’appliquer et le vérifier dans un projet de test.
+- [x] Ajouter le registre des dépenses avec dates, catégories, statuts et isolation RLS par entreprise; les justificatifs et exports restent à construire.
 - [ ] Vérifier l’URL Supabase et la clé publishable du projet de test dans `supabase-config.js`.
 - [ ] Appliquer les migrations Supabase dans l’ordre et vérifier les politiques avec des utilisateurs de test.
 - [ ] Finaliser confirmation e-mail, récupération de compte, SMTP et tests d’isolation.
@@ -55,7 +56,7 @@ La page d’authentification ne fonctionne pas tant que le projet Supabase n’e
 - [ ] Profil d'entreprise et coordonnées configurables.
 - [ ] Clients, fournisseurs, produits/services et devis.
 - [ ] Création de factures PDF, avoirs, échéances et suivi des paiements.
-- [ ] Dépenses, catégories, justificatifs et rapports exportables.
+- [ ] Justificatifs et rapports exportables pour les dépenses (le registre manuel persistant existe sur une branche de travail).
 - [ ] Imports contrôlés CSV/Excel pour relevés et écritures, avec prévisualisation, détection des doublons et rapport d'erreurs.
 - [ ] Exports par entreprise et période pour faciliter le travail du comptable ; tout export doit respecter les permissions et être traçable.
 - [ ] Numérotation documentée, journal d'activité et archivage.

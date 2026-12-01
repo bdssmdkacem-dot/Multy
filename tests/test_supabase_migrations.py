@@ -42,6 +42,8 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
             "20261022110000_multy_auth_rls.sql",
             "20261029120000_multy_invoicing.sql",
             "20261030120000_multy_transactions.sql",
+            "20261101120000_multy_expenses.sql",
+            "20261201090000_multy_team_access.sql",
         ]
 
         with psycopg.connect(test_dsn, autocommit=True) as db:
@@ -54,6 +56,9 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                   end if;
                   if not exists (select 1 from pg_roles where rolname = 'authenticated') then
                     create role authenticated nologin;
+                  end if;
+                  if not exists (select 1 from pg_roles where rolname = 'service_role') then
+                    create role service_role nologin bypassrls;
                   end if;
                 end
                 $roles$;
@@ -75,9 +80,9 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 db.execute(migration.read_text(encoding="utf-8"), prepare=False)
 
             firm_a, firm_b = uuid4(), uuid4()
-            alice, bob, reader = uuid4(), uuid4(), uuid4()
+            alice, bob, reader, invited = uuid4(), uuid4(), uuid4(), uuid4()
             company_a, company_b = uuid4(), uuid4()
-            db.execute("insert into auth.users (id) values (%s), (%s), (%s)", (alice, bob, reader))
+            db.execute("insert into auth.users (id) values (%s), (%s), (%s), (%s)", (alice, bob, reader, invited))
             db.execute(
                 "insert into public.firms (id, name, created_by) values (%s, 'Cabinet A', %s), (%s, 'Cabinet B', %s)",
                 (firm_a, alice, firm_b, bob),
@@ -87,9 +92,75 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 (firm_a, alice, firm_b, bob, firm_a, reader),
             )
             db.execute(
+                "update public.profiles set display_name = case id when %s then 'Alice Admin' when %s then 'Bob Admin' when %s then 'Read Only' end where id in (%s, %s, %s)",
+                (alice, bob, reader, alice, bob, reader),
+            )
+            db.execute(
                 "insert into public.companies (id, firm_id, name) values (%s, %s, 'Atelier A'), (%s, %s, 'Entreprise B')",
                 (company_a, firm_a, company_b, firm_b),
             )
+
+            with db.transaction():
+                db.execute("set local role authenticated")
+                db.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(alice),))
+                visible_profiles = db.execute(
+                    "select id, display_name from public.profiles order by display_name"
+                ).fetchall()
+                assert (reader, "Read Only") in visible_profiles
+                assert all(profile_id != bob for profile_id, _ in visible_profiles)
+                db.execute(
+                    "select public.change_firm_member_role(%s, %s, 'accountant')",
+                    (firm_a, reader),
+                )
+                assert db.execute(
+                    "select role from public.firm_members where firm_id = %s and user_id = %s",
+                    (firm_a, reader),
+                ).fetchone() == ("accountant",)
+
+            assert db.execute(
+                "select action, details from public.audit_logs where entity_id = %s",
+                (str(reader),),
+            ).fetchone() == (
+                "firm_member.role_changed",
+                {"from_role": "read_only", "to_role": "accountant"},
+            )
+            db.execute(
+                "update public.firm_members set role = 'read_only' where firm_id = %s and user_id = %s",
+                (firm_a, reader),
+            )
+
+            with db.transaction():
+                db.execute("set local role authenticated")
+                db.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(alice),))
+                with pytest.raises(InsufficientPrivilege):
+                    db.execute(
+                        "select public.add_invited_firm_member(%s, %s, 'read_only', %s)",
+                        (firm_a, invited, alice),
+                    )
+
+            with db.transaction():
+                db.execute("set local role service_role")
+                db.execute(
+                    "select public.add_invited_firm_member(%s, %s, 'read_only', %s)",
+                    (firm_a, invited, alice),
+                )
+            assert db.execute(
+                "select role from public.firm_members where firm_id = %s and user_id = %s",
+                (firm_a, invited),
+            ).fetchone() == ("read_only",)
+            assert db.execute(
+                "select action, details from public.audit_logs where entity_id = %s",
+                (str(invited),),
+            ).fetchone() == ("firm_member.invited", {"role": "read_only"})
+
+            with db.transaction():
+                db.execute("set local role authenticated")
+                db.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(reader),))
+                with pytest.raises(InsufficientPrivilege):
+                    db.execute(
+                        "select public.change_firm_member_role(%s, %s, 'read_only')",
+                        (firm_a, alice),
+                    )
 
             client_a = uuid4()
             invoice_a = uuid4()
@@ -104,6 +175,29 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                     """,
                     (company_a,),
                 )
+                expense_a = db.execute(
+                    """
+                    insert into public.expenses
+                      (company_id, supplier, description, amount, category, spent_on, status)
+                    values (%s, 'Private Supplier', 'Sensitive office purchase', 74.90,
+                      'Locaux', date '2026-10-10', 'review')
+                    returning id
+                    """,
+                    (company_a,),
+                ).fetchone()[0]
+                db.execute(
+                    "update public.expenses set status = 'paid', updated_at = now() where id = %s",
+                    (expense_a,),
+                )
+                with pytest.raises(CheckViolation):
+                    with db.transaction():
+                        db.execute(
+                            """
+                            insert into public.expenses(company_id, supplier, description, amount, status)
+                            values (%s, 'Invalid Vendor', 'Invalid status', 10, 'unknown')
+                            """,
+                            (company_a,),
+                        )
                 db.execute(
                     "insert into public.clients (id, company_id, name, email) values (%s, %s, %s, %s)",
                     (client_a, company_a, "Client A", "private@example.test"),
@@ -182,6 +276,22 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                     "select amount, category, occurred_on from public.transactions where company_id = %s",
                     (company_a,),
                 ).fetchone() == (Decimal("-74.90"), "Informatique", date(2026, 10, 10))
+                assert db.execute(
+                    "select supplier, description, amount, category, spent_on, status from public.expenses where id = %s",
+                    (expense_a,),
+                ).fetchone() == (
+                    "Private Supplier", "Sensitive office purchase", Decimal("74.90"),
+                    "Locaux", date(2026, 10, 10), "paid",
+                )
+                with pytest.raises(InsufficientPrivilege):
+                    with db.transaction():
+                        db.execute(
+                            """
+                            insert into public.expenses(company_id, supplier, description, amount)
+                            values (%s, 'Other Tenant', 'Cross tenant attempt', 10)
+                            """,
+                            (company_b,),
+                        )
 
                 with pytest.raises(InsufficientPrivilege):
                     with db.transaction():
@@ -201,6 +311,7 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 assert db.execute("select count(*) from public.clients").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.invoices").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.transactions").fetchone()[0] == 0
+                assert db.execute("select count(*) from public.expenses").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.invoice_totals").fetchone()[0] == 0
 
             with db.transaction():
@@ -225,6 +336,18 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                             """,
                             (company_a,),
                         )
+                with pytest.raises(InsufficientPrivilege):
+                    with db.transaction():
+                        db.execute(
+                            """
+                            insert into public.expenses(company_id, supplier, description, amount)
+                            values (%s, 'Reader attempt', 'Read-only insert', 10)
+                            """,
+                            (company_a,),
+                        )
+                assert db.execute(
+                    "update public.expenses set status = 'paid' where id = %s", (expense_a,)
+                ).rowcount == 0
 
             with db.transaction():
                 db.execute("set local role authenticated")
@@ -237,6 +360,9 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 )
                 assert "private@example.test" not in audit_text
                 assert "Conseil" not in audit_text
+                assert "Private Supplier" not in audit_text
+                assert "Sensitive office purchase" not in audit_text
+                assert "74.90" not in audit_text
                 assert "200" not in audit_text
     finally:
         with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
