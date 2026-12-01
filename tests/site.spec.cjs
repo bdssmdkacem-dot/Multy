@@ -216,6 +216,47 @@ test('account page exposes signup/login modes and has public Supabase configurat
   expect(config.publishableKey).not.toContain('sb_secret');
 });
 
+test('account recovery requests a non-enumerating reset and updates the password from a recovery session', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `window.supabase = { createClient: () => ({
+      auth: {
+        onAuthStateChange(callback) { window.__authChange = callback; return { data: { subscription: { unsubscribe() {} } } }; },
+        async getSession() { return { data: { session: null }, error: null }; },
+        async resetPasswordForEmail(email, options) { window.__resetRequest = { email, options }; return { error: null }; },
+        async updateUser(attributes) { window.__updatedPassword = attributes.password; return { error: null }; },
+        async signOut() { window.__signedOut = true; return { error: null }; }
+      }
+    }) };`
+  }));
+  await page.goto('./auth.html');
+  await page.locator('#loginTab').click();
+  await expect(page.locator('#forgotLink')).toBeVisible();
+  await page.locator('#email').fill('user@example.ma');
+  await page.locator('#forgotLink').click();
+  await expect(page.getByRole('heading', { name: 'Réinitialiser le mot de passe' })).toBeVisible();
+  await page.locator('#submitBtn').click();
+  await expect(page.locator('#message')).toContainText('Si un compte correspond à cette adresse');
+  const request = await page.evaluate(() => window.__resetRequest);
+  expect(request.email).toBe('user@example.ma');
+  expect(new URL(request.options.redirectTo).searchParams.get('mode')).toBe('update-password');
+
+  await page.evaluate(() => window.__authChange('PASSWORD_RECOVERY', { user: { id: 'recovery-user' } }));
+  await expect(page.getByRole('heading', { name: 'Choisir un nouveau mot de passe' })).toBeVisible();
+  await page.locator('#password').fill('StrongPassword123');
+  await page.locator('#confirmPassword').fill('DifferentPassword123');
+  await page.locator('#submitBtn').click();
+  await expect(page.locator('#message')).toContainText('ne correspondent pas');
+  expect(await page.evaluate(() => window.__updatedPassword)).toBeUndefined();
+
+  await page.locator('#confirmPassword').fill('StrongPassword123');
+  await page.locator('#submitBtn').click();
+  await expect(page.locator('#message')).toContainText('Mot de passe modifié');
+  expect(await page.evaluate(() => window.__updatedPassword)).toBe('StrongPassword123');
+  expect(await page.evaluate(() => window.__signedOut)).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Bon retour' })).toBeVisible();
+});
+
 test('billing calculates totals and saves a local invoice draft', async ({ page }) => {
   await page.goto('./facturation.html');
   await page.evaluate(() => localStorage.clear());

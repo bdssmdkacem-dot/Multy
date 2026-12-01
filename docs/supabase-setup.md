@@ -23,9 +23,9 @@ La page Facturation utilise les migrations pour gérer les clients et brouillons
 `supabase-config.js` contient déjà l'URL et la clé publishable communiquées pour le projet. Ces deux valeurs sont prévues pour être visibles dans le navigateur ; RLS est donc obligatoire. N'y placez aucun mot de passe ni clé secrète.
 Dans Authentication / URL Configuration, configurez :
 - Site URL : l'URL du site de test/publication.
-- Redirect URLs : l'URL exacte du site suivie de `/app.html`, et l'URL locale de développement utilisée pendant les tests.
+- Redirect URLs : l'URL exacte du site suivie de `/app.html`, l'URL du site suivie de `/auth.html` (confirmation et récupération), et les URL locales correspondantes utilisées pendant les tests. Le parcours de récupération renvoie vers `auth.html?mode=update-password`; autorisez cette URL selon les règles de redirection configurées.
 
-La page `auth.html` fournit le formulaire d'inscription et de connexion, avec confirmation e-mail prise en charge par Supabase Auth. Elle appelle `create_initial_firm` uniquement si Supabase retourne une session immédiatement après l'inscription. Si la confirmation e-mail est activée, le compte est créé d'abord et le cabinet initial doit encore être provisionné après confirmation/connexion ; ce parcours doit être finalisé avant ouverture publique.
+La page `auth.html` fournit les formulaires d'inscription, de connexion, de demande de réinitialisation et de choix d'un nouveau mot de passe après l'événement Supabase `PASSWORD_RECOVERY`. Les demandes de récupération utilisent une réponse générique qui ne révèle pas si l'adresse est associée à un compte. Elle appelle `create_initial_firm` uniquement si Supabase retourne une session immédiatement après l'inscription. Si la confirmation e-mail est activée, le compte est créé d'abord et le cabinet initial doit encore être provisionné après confirmation/connexion ; ce parcours doit être finalisé avant ouverture publique.
 
 ## 4. Paramètres Auth obligatoires avant toute ouverture
 - Activer la confirmation e-mail.
