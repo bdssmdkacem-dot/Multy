@@ -134,9 +134,11 @@ test('team directory loads firm members and admins can change another member rol
         { firm_id: firmId, user_id: memberId, role: 'read_only', created_at: '2026-10-02T00:00:00Z' }
       ];
       window.__roleChanges = [];
+      window.__invites = [];
       const client = {
         auth: { getSession: async () => ({ data: { session: { user: { id: adminId } } }, error: null }), signOut: async () => ({ error: null }) },
         rpc: async (_name, args) => { window.__roleChanges.push(args); members[1].role = args.p_role; return { error: null }; },
+        functions: { invoke: async (name, options) => { window.__invites.push({ name, body: options.body }); return { data: { member_id: '55555555-5555-4555-8555-555555555555' }, error: null }; } },
         from(table) {
           const query = { filters: {}, ids: [], select() { return this; }, order() { return this; }, limit() { return this; },
             eq(key, value) { this.filters[key] = value; return this; },
@@ -165,6 +167,16 @@ test('team directory loads firm members and admins can change another member rol
   await role.selectOption('accountant');
   await expect.poll(() => page.evaluate(() => window.__roleChanges.length)).toBe(1);
   await expect(role).toHaveValue('accountant');
+  await page.locator('#showInviteForm').click();
+  await page.locator('#inviteDisplayName').fill('Nouveau membre');
+  await page.locator('#inviteEmail').fill('nouveau@example.test');
+  await page.locator('#inviteRole').selectOption('read_only');
+  await page.locator('#sendInvite').click();
+  await expect.poll(() => page.evaluate(() => window.__invites.length)).toBe(1);
+  expect(await page.evaluate(() => window.__invites[0])).toMatchObject({
+    name: 'invite-firm-member',
+    body: { firm_id: '22222222-2222-4222-8222-222222222222', email: 'nouveau@example.test', display_name: 'Nouveau membre', role: 'read_only' }
+  });
 });
 
 test('authenticated expenses load only the active company and persist expense and status changes', async ({ page }, testInfo) => {

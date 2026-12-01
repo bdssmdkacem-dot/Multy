@@ -57,6 +57,9 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                   if not exists (select 1 from pg_roles where rolname = 'authenticated') then
                     create role authenticated nologin;
                   end if;
+                  if not exists (select 1 from pg_roles where rolname = 'service_role') then
+                    create role service_role nologin bypassrls;
+                  end if;
                 end
                 $roles$;
                 create schema auth;
@@ -77,9 +80,9 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 db.execute(migration.read_text(encoding="utf-8"), prepare=False)
 
             firm_a, firm_b = uuid4(), uuid4()
-            alice, bob, reader = uuid4(), uuid4(), uuid4()
+            alice, bob, reader, invited = uuid4(), uuid4(), uuid4(), uuid4()
             company_a, company_b = uuid4(), uuid4()
-            db.execute("insert into auth.users (id) values (%s), (%s), (%s)", (alice, bob, reader))
+            db.execute("insert into auth.users (id) values (%s), (%s), (%s), (%s)", (alice, bob, reader, invited))
             db.execute(
                 "insert into public.firms (id, name, created_by) values (%s, 'Cabinet A', %s), (%s, 'Cabinet B', %s)",
                 (firm_a, alice, firm_b, bob),
@@ -125,6 +128,30 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 "update public.firm_members set role = 'read_only' where firm_id = %s and user_id = %s",
                 (firm_a, reader),
             )
+
+            with db.transaction():
+                db.execute("set local role authenticated")
+                db.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(alice),))
+                with pytest.raises(InsufficientPrivilege):
+                    db.execute(
+                        "select public.add_invited_firm_member(%s, %s, 'read_only', %s)",
+                        (firm_a, invited, alice),
+                    )
+
+            with db.transaction():
+                db.execute("set local role service_role")
+                db.execute(
+                    "select public.add_invited_firm_member(%s, %s, 'read_only', %s)",
+                    (firm_a, invited, alice),
+                )
+            assert db.execute(
+                "select role from public.firm_members where firm_id = %s and user_id = %s",
+                (firm_a, invited),
+            ).fetchone() == ("read_only",)
+            assert db.execute(
+                "select action, details from public.audit_logs where entity_id = %s",
+                (str(invited),),
+            ).fetchone() == ("firm_member.invited", {"role": "read_only"})
 
             with db.transaction():
                 db.execute("set local role authenticated")

@@ -261,10 +261,47 @@
     if (!connected || !firmId || !$('#modulePage').classList.contains('active') || $('#crumb').textContent !== 'Équipe') return;
     const root = $('#modulePage');
     root.innerHTML = `<div class="module-banner" role="status">Membres et rôles réels de cet espace. Les adresses e-mail ne sont pas exposées dans le répertoire.</div>
-      <div class="module-toolbar"><button class="btn" id="inviteMember" type="button" disabled>Inviter un membre</button><span class="small">Les invitations seront activées avec le service d’invitation sécurisé.</span></div>
+      <div class="module-toolbar"><button class="btn btn-primary" id="showInviteForm" type="button">+ Inviter un membre</button><span class="small">Les invitations sont envoyées par le service sécurisé du cabinet.</span></div>
+      <form id="memberInviteForm" class="card module-card expense-form" hidden><h2>Inviter un membre</h2><div class="expense-fields"><label>Nom affiché<input id="inviteDisplayName" maxlength="100" autocomplete="name"></label><label>Adresse e-mail<input id="inviteEmail" type="email" maxlength="254" autocomplete="email" required></label><label>Rôle<select id="inviteRole"><option value="read_only">Lecture seule</option><option value="accountant">Comptable</option><option value="firm_admin">Administrateur</option></select></label></div><div class="expense-actions"><button type="submit" class="btn btn-primary" id="sendInvite">Envoyer l’invitation</button><button type="button" class="btn" id="cancelInvite">Annuler</button></div><p id="inviteFeedback" role="status" aria-live="polite"></p></form>
       <section class="card module-card"><h2>Membres de l’espace</h2><div class="module-table"><table><thead><tr><th>Membre</th><th>Rôle</th><th>Ajouté le</th></tr></thead><tbody id="teamRows"></tbody></table></div><div id="teamEmpty" class="empty" style="display:block">Aucun membre trouvé.</div></section>
       <section class="card module-card"><h2>Autorisations par rôle</h2><p><strong>Administrateur</strong> : gestion de l’espace et des membres.</p><p><strong>Comptable</strong> : gestion des opérations et factures.</p><p><strong>Lecture seule</strong> : consultation des données.</p></section>`;
     const banner = root.querySelector('.module-banner');
+    root.querySelector('#showInviteForm').disabled = currentRole !== 'firm_admin';
+    root.querySelector('#showInviteForm').addEventListener('click', () => {
+      root.querySelector('#memberInviteForm').hidden = false;
+      root.querySelector('#inviteEmail').focus();
+    });
+    root.querySelector('#cancelInvite').addEventListener('click', () => {
+      root.querySelector('#memberInviteForm').reset();
+      root.querySelector('#memberInviteForm').hidden = true;
+    });
+    root.querySelector('#memberInviteForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const submit = root.querySelector('#sendInvite');
+      const feedback = root.querySelector('#inviteFeedback');
+      submit.disabled = true;
+      feedback.textContent = 'Envoi de l’invitation…';
+      try {
+        const { error } = await client.functions.invoke('invite-firm-member', {
+          body: {
+            firm_id: firmId,
+            email: root.querySelector('#inviteEmail').value.trim(),
+            display_name: root.querySelector('#inviteDisplayName').value.trim(),
+            role: root.querySelector('#inviteRole').value
+          }
+        });
+        if (error) {
+          feedback.textContent = 'Invitation non envoyée : ' + String(error.message || error).slice(0, 180);
+          return;
+        }
+        toast('Invitation envoyée.');
+        await renderTeamModule();
+      } catch {
+        feedback.textContent = 'Le service d’invitation est indisponible. Réessayez plus tard.';
+      } finally {
+        submit.disabled = false;
+      }
+    });
     try {
       const { data: members, error: membersError } = await client.from('firm_members')
         .select('user_id,role,created_at').eq('firm_id', firmId).order('created_at', { ascending: true });

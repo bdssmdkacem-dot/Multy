@@ -94,4 +94,51 @@ $function$;
 revoke all on function public.change_firm_member_role(uuid, uuid, text) from public, anon;
 grant execute on function public.change_firm_member_role(uuid, uuid, text) to authenticated;
 
+create or replace function public.add_invited_firm_member(
+  p_firm_id uuid,
+  p_user_id uuid,
+  p_role text,
+  p_invited_by uuid
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if p_role is null or p_role not in ('firm_admin', 'accountant', 'read_only') then
+    raise exception 'Unsupported firm role' using errcode = '22023';
+  end if;
+
+  perform 1 from public.firms f where f.id = p_firm_id for update;
+  if not found then
+    raise exception 'Firm not found' using errcode = 'P0002';
+  end if;
+  if not exists (
+    select 1 from public.firm_members m
+    where m.firm_id = p_firm_id and m.user_id = p_invited_by and m.role = 'firm_admin'
+  ) then
+    raise exception 'Firm administrator role required' using errcode = '42501';
+  end if;
+  if p_user_id = p_invited_by then
+    raise exception 'An administrator cannot invite themselves' using errcode = '22023';
+  end if;
+  if not exists (select 1 from auth.users u where u.id = p_user_id) then
+    raise exception 'Invited account not found' using errcode = 'P0002';
+  end if;
+
+  insert into public.firm_members (firm_id, user_id, role)
+  values (p_firm_id, p_user_id, p_role);
+
+  insert into public.audit_logs (actor_user_id, firm_id, action, entity_type, entity_id, details)
+  values (
+    p_invited_by, p_firm_id, 'firm_member.invited', 'firm_member', p_user_id::text,
+    jsonb_build_object('role', p_role)
+  );
+end;
+$function$;
+
+revoke all on function public.add_invited_firm_member(uuid, uuid, text, uuid) from public, anon, authenticated;
+grant execute on function public.add_invited_firm_member(uuid, uuid, text, uuid) to service_role;
+
 commit;
