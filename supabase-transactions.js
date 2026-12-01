@@ -144,6 +144,7 @@
     const root = $('#modulePage');
     root.innerHTML = `<div class="module-banner" role="status">Mouvements manuels uniquement · aucun compte bancaire n’est connecté. Jusqu’aux 200 opérations les plus récentes sont chargées.</div>
       <div class="module-toolbar"><select id="treasuryPeriod" aria-label="Période"><option value="30">30 derniers jours</option><option value="90">90 derniers jours</option><option value="365">12 derniers mois</option><option value="all">Toutes les opérations chargées</option></select><input id="treasurySearch" type="search" placeholder="Rechercher une opération" aria-label="Rechercher une opération"></div>
+      <section class="card module-card"><h2>Comptes de trésorerie</h2><p>Aucun compte bancaire n’est connecté. Les chiffres ci-dessous résument les mouvements saisis manuellement.</p></section>
       <div class="module-kpis"><article class="card module-kpi"><span>Entrées enregistrées</span><strong id="treasuryIncome">0,00 DH</strong></article><article class="card module-kpi"><span>Sorties enregistrées</span><strong id="treasuryExpenses">0,00 DH</strong></article><article class="card module-kpi"><span>Mouvement net</span><strong id="treasuryNet">0,00 DH</strong></article></div>
       <section class="card module-card module-table"><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Type</th><th>Montant</th></tr></thead><tbody id="treasuryRows"></tbody></table><div id="treasuryEmpty" class="empty" style="display:block">Aucune opération sur cette période.</div></section>`;
     const render = () => {
