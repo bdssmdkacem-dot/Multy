@@ -17,7 +17,7 @@ jobs:
         with:
           deno-version: lts
       - name: Type-check Supabase Edge Functions
-        run: deno check supabase/functions/invite-firm-member/index.ts
+        run: deno check --node-modules-dir=auto supabase/functions/invite-firm-member/index.ts
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
