@@ -12,10 +12,14 @@ test('marketing page loads with working in-page navigation and dashboard links',
   await expect(page.locator('#fonctionnalites')).toContainText('cabinets comptables');
   await page.getByRole('link', { name: /Ouvrir le tableau de bord/i }).click();
   await expect(page).toHaveURL(/app\.html$/);
+  await page.waitForLoadState('load');
   await expect(page.locator('#transactionRows tr')).toHaveCount(6);
   await expect(page.locator('#invoiceMetric')).toContainText('3 740,00 DH');
-  if (testInfo.project.name.startsWith('mobile')) await page.locator('#menuToggle').click();
-  await page.locator('.nav button[data-page="Facturation"]').click();
+  if (testInfo.project.name.startsWith('mobile')) {
+    await page.locator('#menuToggle').click();
+    await expect(page.locator('#sidebar')).toHaveClass(/open/);
+  }
+  await page.locator('.nav [data-page="Facturation"]').click();
   await expect(page).toHaveURL(/facturation\.html$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Facturation');
 });
@@ -116,6 +120,82 @@ test('authenticated transactions replace demo rows and persist signed MAD entrie
   await expect(page.locator('#transactionRows tr').first()).toContainText('Cloud hosting');
   await expect(page.locator('#transactionRows tr').first()).toContainText('−74,90 DH');
   await expect(page.locator('#transactionRows tr').first()).toContainText('Informatique');
+});
+
+test('authenticated expenses load only the active company and persist expense and status changes', async ({ page }, testInfo) => {
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `(() => {
+      const firmId = '22222222-2222-4222-8222-222222222222';
+      const companyId = '33333333-3333-4333-8333-333333333333';
+      const secondCompanyId = '66666666-6666-4666-8666-666666666666';
+      window.__expenses = [{ id: '44444444-4444-4444-8444-444444444444', company_id: companyId,
+        supplier: 'Existing Vendor', description: 'Office supplies', amount: 45.5, currency: 'MAD',
+        category: 'Locaux', spent_on: '2026-12-01', status: 'review' },
+        { id: '77777777-7777-4777-8777-777777777777', company_id: secondCompanyId,
+          supplier: 'Second Company Vendor', description: 'Separate company record', amount: 80, currency: 'MAD',
+          category: 'Divers', spent_on: '2026-12-01', status: 'paid' }];
+      const client = { auth: { getSession: async () => ({ data: { session: { user: { id: '11111111-1111-4111-8111-111111111111' } } }, error: null }) },
+        from(table) {
+          const query = { filters: {}, select() { return this; }, limit() { return this; }, order() { return this; },
+            eq(key, value) { this.filters[key] = value; return this; },
+            insert(row) { window.__expenseInsert = row; window.__expenses.unshift({ ...row, id: '55555555-5555-4555-8555-555555555555' }); return Promise.resolve({ error: null }); },
+            update(values) { this.values = values; return this; },
+            then(resolve) {
+              if (table === 'expenses' && this.values) {
+                const expense = window.__expenses.find(item => item.id === this.filters.id && item.company_id === this.filters.company_id);
+                if (expense) Object.assign(expense, this.values);
+                resolve({ data: expense ? [expense] : [], error: null });
+                return;
+              }
+              const data = table === 'firm_members' ? [{ firm_id: firmId, role: 'firm_admin' }]
+                : table === 'companies' ? [
+                  { id: companyId, name: 'Atelier test', firm_id: firmId, created_at: '2026-01-01T00:00:00Z' },
+                  { id: secondCompanyId, name: 'Boutique test', firm_id: firmId, created_at: '2026-02-01T00:00:00Z' }
+                ]
+                : table === 'transactions' ? []
+                : window.__expenses.filter(expense => expense.company_id === this.filters.company_id);
+              resolve({ data, error: null });
+            } };
+          return query;
+        } };
+      window.supabase = { createClient: () => client };
+    })();`
+  }));
+  await page.goto('./app.html');
+  if (testInfo.project.name === 'mobile-chromium') await page.locator('#menuToggle').click();
+  await page.locator('.nav button[data-page="Dépenses"]').click();
+  await expect(page.locator('#expensesNotice')).toContainText('Dépenses enregistrées dans Supabase');
+  await expect(page.locator('#moduleRows tr')).toHaveCount(1);
+  await expect(page.locator('#moduleRows')).toContainText('Existing Vendor');
+  await expect(page.locator('#moduleRows')).not.toContainText('Notion Labs');
+  await expect(page.locator('#expensesEmpty')).toBeHidden();
+  await page.locator('#expenseCompanySelect').selectOption('66666666-6666-4666-8666-666666666666');
+  await expect(page.locator('#moduleRows')).toContainText('Second Company Vendor');
+  await expect(page.locator('#moduleRows')).not.toContainText('Existing Vendor');
+  await page.locator('#expenseCompanySelect').selectOption('33333333-3333-4333-8333-333333333333');
+  await expect(page.locator('#moduleRows')).toContainText('Existing Vendor');
+
+  await page.locator('#addExpense').click();
+  await expect(page.locator('#expenseForm')).toBeVisible();
+  await page.locator('#expenseSupplier').fill('Cloud Supplier');
+  await page.locator('#expenseDescription').fill('Monthly hosting');
+  await page.locator('#expenseCategory').fill('Informatique');
+  await page.locator('#expenseAmount').fill('74.90');
+  await page.locator('#expenseDate').fill('2026-12-01');
+  await page.locator('#expenseStatus').selectOption('pending');
+  await page.locator('#expenseForm button[type="submit"]').click();
+  await expect(page.locator('#moduleRows tr')).toHaveCount(2);
+  await expect(page.locator('#moduleRows tr').first()).toContainText('Cloud Supplier');
+  const inserted = await page.evaluate(() => window.__expenseInsert);
+  expect(inserted.company_id).toBe('33333333-3333-4333-8333-333333333333');
+  expect(inserted.amount).toBe(74.9);
+  expect(inserted.currency).toBe('MAD');
+
+  await page.locator('select[data-expense-status]').first().selectOption('paid');
+  await expect(page.locator('#moduleRows select[data-expense-status]').first()).toHaveValue('paid');
+  const saved = await page.evaluate(() => window.__expenses.find(item => item.id === '55555555-5555-4555-8555-555555555555'));
+  expect(saved.status).toBe('paid');
 });
 
 test('dashboard exports filtered transactions to CSV', async ({ page }) => {

@@ -4,9 +4,10 @@
   if (!window.supabase || !config) return;
 
   const $ = selector => document.querySelector(selector);
-  const client = window.supabase.createClient(config.url, config.publishableKey, {
-    auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
-  });
+  const client = window.__multySupabaseClient || (window.__multySupabaseClient = window.supabase.createClient(
+    config.url, config.publishableKey,
+    { auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true } }
+  ));
   let connected = false;
   let companyId = null;
   let transactions = [];
@@ -109,7 +110,8 @@
       return;
     }
     const { data: companies, error: companyError } = await client.from('companies')
-      .select('id,name').eq('firm_id', memberships[0].firm_id);
+      .select('id,name').eq('firm_id', memberships[0].firm_id)
+      .order('created_at', { ascending: true }).order('id', { ascending: true });
     if (companyError) throw companyError;
     if (!companies?.length) {
       $('#transactionRows').replaceChildren();

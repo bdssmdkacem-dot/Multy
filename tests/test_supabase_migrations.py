@@ -42,6 +42,7 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
             "20261022110000_multy_auth_rls.sql",
             "20261029120000_multy_invoicing.sql",
             "20261030120000_multy_transactions.sql",
+            "20261101120000_multy_expenses.sql",
         ]
 
         with psycopg.connect(test_dsn, autocommit=True) as db:
@@ -94,6 +95,7 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
             client_a = uuid4()
             invoice_a = uuid4()
             line_a = uuid4()
+            expense_a = uuid4()
             with db.transaction():
                 db.execute("set local role authenticated")
                 db.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(alice),))
@@ -104,6 +106,28 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                     """,
                     (company_a,),
                 )
+                db.execute(
+                    """
+                    insert into public.expenses
+                      (id, company_id, supplier, description, amount, category, spent_on, status)
+                    values (%s, %s, 'Private Supplier', 'Sensitive office purchase', 74.90,
+                      'Locaux', date '2026-10-10', 'review')
+                    """,
+                    (expense_a, company_a),
+                )
+                db.execute(
+                    "update public.expenses set status = 'paid', updated_at = now() where id = %s",
+                    (expense_a,),
+                )
+                with pytest.raises(CheckViolation):
+                    with db.transaction():
+                        db.execute(
+                            """
+                            insert into public.expenses(company_id, supplier, description, amount, status)
+                            values (%s, 'Invalid Vendor', 'Invalid status', 10, 'unknown')
+                            """,
+                            (company_a,),
+                        )
                 db.execute(
                     "insert into public.clients (id, company_id, name, email) values (%s, %s, %s, %s)",
                     (client_a, company_a, "Client A", "private@example.test"),
@@ -182,6 +206,22 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                     "select amount, category, occurred_on from public.transactions where company_id = %s",
                     (company_a,),
                 ).fetchone() == (Decimal("-74.90"), "Informatique", date(2026, 10, 10))
+                assert db.execute(
+                    "select supplier, description, amount, category, spent_on, status from public.expenses where id = %s",
+                    (expense_a,),
+                ).fetchone() == (
+                    "Private Supplier", "Sensitive office purchase", Decimal("74.90"),
+                    "Locaux", date(2026, 10, 10), "paid",
+                )
+                with pytest.raises(InsufficientPrivilege):
+                    with db.transaction():
+                        db.execute(
+                            """
+                            insert into public.expenses(company_id, supplier, description, amount)
+                            values (%s, 'Other Tenant', 'Cross tenant attempt', 10)
+                            """,
+                            (company_b,),
+                        )
 
                 with pytest.raises(InsufficientPrivilege):
                     with db.transaction():
@@ -201,6 +241,7 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 assert db.execute("select count(*) from public.clients").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.invoices").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.transactions").fetchone()[0] == 0
+                assert db.execute("select count(*) from public.expenses").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.invoice_totals").fetchone()[0] == 0
 
             with db.transaction():
@@ -225,6 +266,18 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                             """,
                             (company_a,),
                         )
+                with pytest.raises(InsufficientPrivilege):
+                    with db.transaction():
+                        db.execute(
+                            """
+                            insert into public.expenses(company_id, supplier, description, amount)
+                            values (%s, 'Reader attempt', 'Read-only insert', 10)
+                            """,
+                            (company_a,),
+                        )
+                assert db.execute(
+                    "update public.expenses set status = 'paid' where id = %s", (expense_a,)
+                ).rowcount == 0
 
             with db.transaction():
                 db.execute("set local role authenticated")
@@ -237,6 +290,9 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 )
                 assert "private@example.test" not in audit_text
                 assert "Conseil" not in audit_text
+                assert "Private Supplier" not in audit_text
+                assert "Sensitive office purchase" not in audit_text
+                assert "74.90" not in audit_text
                 assert "200" not in audit_text
     finally:
         with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
