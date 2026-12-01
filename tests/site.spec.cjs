@@ -122,7 +122,7 @@ test('authenticated transactions replace demo rows and persist signed MAD entrie
   await expect(page.locator('#transactionRows tr').first()).toContainText('Informatique');
 });
 
-test('team directory loads firm members and admins can change another member role', async ({ page }) => {
+test('team directory loads firm members and admins can change another member role', async ({ page }, testInfo) => {
   await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
     contentType: 'application/javascript',
     body: `(() => {
@@ -156,6 +156,7 @@ test('team directory loads firm members and admins can change another member rol
     })();`
   }));
   await page.goto('./app.html');
+  if (testInfo.project.name.startsWith('mobile')) await page.locator('#menuToggle').click();
   await page.locator('.nav button[data-page="Équipe"]').click();
   await expect(page.locator('#teamRows')).toContainText('Admin Test');
   await expect(page.locator('#teamRows')).toContainText('Membre Test');

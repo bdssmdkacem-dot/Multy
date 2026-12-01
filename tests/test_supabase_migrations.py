@@ -121,6 +121,10 @@ def test_supabase_invoicing_migration_enforces_tenant_rls_and_totals():
                 "firm_member.role_changed",
                 {"from_role": "read_only", "to_role": "accountant"},
             )
+            db.execute(
+                "update public.firm_members set role = 'read_only' where firm_id = %s and user_id = %s",
+                (firm_a, reader),
+            )
 
             with db.transaction():
                 db.execute("set local role authenticated")
