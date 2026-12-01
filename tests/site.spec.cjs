@@ -162,7 +162,7 @@ test('team directory loads firm members and admins can change another member rol
   await page.locator('.nav button[data-page="Équipe"]').click();
   await expect(page.locator('#teamRows')).toContainText('Admin Test');
   await expect(page.locator('#teamRows')).toContainText('Membre Test');
-  await expect(page.locator('#inviteMember')).toBeDisabled();
+  await expect(page.locator('#showInviteForm')).toBeEnabled();
   const role = page.locator('#teamRows select[data-team-user-id]');
   await role.selectOption('accountant');
   await expect.poll(() => page.evaluate(() => window.__roleChanges.length)).toBe(1);
